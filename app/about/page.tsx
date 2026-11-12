@@ -52,7 +52,18 @@ export default async function AboutPage() {
           <Reveal delay={0.1} variant="slide-right">
             <div className="glass-card overflow-hidden p-3">
               <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-slate-100">
-                <Image src={founderStoryPhoto} alt="Famocity Group story" fill className="object-cover" sizes="(max-width: 1024px) 100vw, 45vw" />
+                <Image
+                  src={founderStoryPhoto}
+                  alt="Famous Okpor, Chief Executive Officer and Managing Director of Famocity Group Ltd"
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 1024px) 100vw, 45vw"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#061326] via-[#061326]/85 to-transparent px-6 pb-6 pt-16 text-white sm:px-8 sm:pb-8">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-[#eadba6]">Leadership</p>
+                  <p className="mt-2 text-2xl font-semibold">Famous Okpor</p>
+                  <p className="mt-1 text-sm text-slate-200">Chief Executive Officer &amp; Managing Director</p>
+                </div>
               </div>
             </div>
           </Reveal>

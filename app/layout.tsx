@@ -61,6 +61,7 @@ export const metadata: Metadata = {
 const organizationSchema = {
   "@context": "https://schema.org",
   "@type": ["Organization", "RealEstateAgent"],
+  "@id": "https://famocitygroup.org/#organization",
   name: "Famocity Group Ltd",
   alternateName: "Famocity Group",
   url: "https://famocitygroup.org",
@@ -90,6 +91,37 @@ const organizationSchema = {
     "Solar energy",
     "Technology hubs",
     "Structured savings"
+  ],
+  founder: {
+    "@type": "Person",
+    name: "Famous Okpor",
+    jobTitle: "Chief Executive Officer and Managing Director"
+  },
+  employee: [
+    {
+      "@type": "Person",
+      name: "Famous Okpor",
+      jobTitle: "Chief Executive Officer and Managing Director",
+      worksFor: { "@id": "https://famocitygroup.org/#organization" }
+    },
+    {
+      "@type": "Person",
+      name: "Peres Ogeinne",
+      jobTitle: "General Manager",
+      worksFor: { "@id": "https://famocitygroup.org/#organization" }
+    },
+    {
+      "@type": "Person",
+      name: "Ogbeivor-Abieu Ifeanyichukwu Evergreen",
+      jobTitle: "Manager",
+      worksFor: { "@id": "https://famocitygroup.org/#organization" }
+    },
+    {
+      "@type": "Person",
+      name: "Blessing Okpor",
+      jobTitle: "Business Auditor",
+      worksFor: { "@id": "https://famocitygroup.org/#organization" }
+    }
   ],
   makesOffer: [
     {

@@ -10,7 +10,7 @@ import { Reveal } from "@/components/reveal";
 import { getSessionUser } from "@/lib/session";
 
 const team = [
-  { name: "Famous Okpor", role: "Managing Director", image: managingDirectorPhoto },
+  { name: "Famous Okpor", role: "Chief Executive Officer & Managing Director", image: managingDirectorPhoto },
   { name: "Peres Ogeinne", role: "General Manager", image: generalManagerPhoto },
   { name: "Ogbeivor-Abieu Ifeanyichukwu Evergreen", role: "Manager", image: managerPhoto },
   { name: "Blessing Okpor", role: "Business Auditor", image: auditorPhoto }
@@ -18,7 +18,8 @@ const team = [
 
 export const metadata: Metadata = {
   title: "Team | Famocity Group Ltd",
-  description: "Meet the leadership team behind Famocity Group Ltd.",
+  description:
+    "Meet Famous Okpor, Chief Executive Officer and Managing Director; Peres Ogeinne, General Manager; and the leadership team behind Famocity Group Ltd.",
   alternates: {
     canonical: "/team"
   }
@@ -50,7 +51,7 @@ export default async function TeamPage() {
                   </div>
                   <div className="flex flex-1 flex-col px-2 pb-2 pt-5">
                     <h2 className="text-xl font-semibold leading-8 text-slate-900">{member.name}</h2>
-                    <p className="mt-auto pt-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#c8a951]">{member.role}</p>
+                    <p className="mt-auto pt-2 text-xs font-semibold uppercase leading-5 tracking-[0.16em] text-[#9b7b26]">{member.role}</p>
                   </div>
                 </article>
               </Reveal>
