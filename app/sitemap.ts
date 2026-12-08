@@ -57,7 +57,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${baseUrl}/team`,
       lastModified: new Date(),
       changeFrequency: "monthly",
-      priority: 0.7
+      priority: 0.7,
+      images: [
+        `${baseUrl}/famous-okpor-ceo.jpeg`,
+        `${baseUrl}/peres-ogeinne-general-manager.jpeg`,
+        `${baseUrl}/ogbeivor-abieu-ifeanyichukwu-evergreen-manager.jpeg`,
+        `${baseUrl}/blessing-okpor-business-auditor.jpeg`
+      ]
     },
     {
       url: `${baseUrl}/contact`,

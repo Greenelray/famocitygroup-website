@@ -95,31 +95,36 @@ const organizationSchema = {
   founder: {
     "@type": "Person",
     name: "Famous Okpor",
-    jobTitle: "Chief Executive Officer and Managing Director"
+    jobTitle: "Chief Executive Officer and Managing Director",
+    image: "https://famocitygroup.org/famous-okpor-ceo.jpeg"
   },
   employee: [
     {
       "@type": "Person",
       name: "Famous Okpor",
       jobTitle: "Chief Executive Officer and Managing Director",
+      image: "https://famocitygroup.org/famous-okpor-ceo.jpeg",
       worksFor: { "@id": "https://famocitygroup.org/#organization" }
     },
     {
       "@type": "Person",
       name: "Peres Ogeinne",
       jobTitle: "General Manager",
+      image: "https://famocitygroup.org/peres-ogeinne-general-manager.jpeg",
       worksFor: { "@id": "https://famocitygroup.org/#organization" }
     },
     {
       "@type": "Person",
       name: "Ogbeivor-Abieu Ifeanyichukwu Evergreen",
       jobTitle: "Manager",
+      image: "https://famocitygroup.org/ogbeivor-abieu-ifeanyichukwu-evergreen-manager.jpeg",
       worksFor: { "@id": "https://famocitygroup.org/#organization" }
     },
     {
       "@type": "Person",
       name: "Blessing Okpor",
       jobTitle: "Business Auditor",
+      image: "https://famocitygroup.org/blessing-okpor-business-auditor.jpeg",
       worksFor: { "@id": "https://famocitygroup.org/#organization" }
     }
   ],

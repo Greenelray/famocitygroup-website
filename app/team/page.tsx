@@ -1,27 +1,50 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import auditorPhoto from "../../auditor.jpeg";
-import generalManagerPhoto from "../../gm.jpeg";
-import managerPhoto from "../../manager (2).jpeg";
-import managingDirectorPhoto from "../../md.jpeg";
 import { Footer } from "@/components/footer";
 import { Navbar } from "@/components/navbar";
 import { Reveal } from "@/components/reveal";
 import { getSessionUser } from "@/lib/session";
 
 const team = [
-  { name: "Famous Okpor", role: "Chief Executive Officer & Managing Director", image: managingDirectorPhoto },
-  { name: "Peres Ogeinne", role: "General Manager", image: generalManagerPhoto },
-  { name: "Ogbeivor-Abieu Ifeanyichukwu Evergreen", role: "Manager", image: managerPhoto },
-  { name: "Blessing Okpor", role: "Business Auditor", image: auditorPhoto }
+  { name: "Famous Okpor", role: "Chief Executive Officer & Managing Director", image: "/famous-okpor-ceo.jpeg" },
+  { name: "Peres Ogeinne", role: "General Manager", image: "/peres-ogeinne-general-manager.jpeg" },
+  { name: "Ogbeivor-Abieu Ifeanyichukwu Evergreen", role: "Manager", image: "/ogbeivor-abieu-ifeanyichukwu-evergreen-manager.jpeg" },
+  { name: "Blessing Okpor", role: "Business Auditor", image: "/blessing-okpor-business-auditor.jpeg" }
 ];
 
 export const metadata: Metadata = {
   title: "Team | Famocity Group Ltd",
   description:
     "Meet Famous Okpor, Chief Executive Officer and Managing Director; Peres Ogeinne, General Manager; and the leadership team behind Famocity Group Ltd.",
+  openGraph: {
+    title: "Leadership Team | Famocity Group Ltd",
+    description:
+      "Meet Famous Okpor, Chief Executive Officer and Managing Director; Peres Ogeinne, General Manager; and the leadership team behind Famocity Group Ltd.",
+    images: [{ url: "/famous-okpor-ceo.jpeg", alt: "Famous Okpor, Chief Executive Officer and Managing Director" }]
+  },
   alternates: {
     canonical: "/team"
+  }
+};
+
+const teamPageSchema = {
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  name: "Famocity Group Ltd Leadership Team",
+  url: "https://famocitygroup.org/team",
+  mainEntity: {
+    "@type": "ItemList",
+    itemListElement: team.map((member, position) => ({
+      "@type": "ListItem",
+      position: position + 1,
+      item: {
+        "@type": "Person",
+        name: member.name,
+        jobTitle: member.role,
+        image: `https://famocitygroup.org${member.image}`,
+        worksFor: { "@id": "https://famocitygroup.org/#organization" }
+      }
+    }))
   }
 };
 
@@ -31,6 +54,7 @@ export default async function TeamPage() {
   return (
     <main className="bg-white">
       <Navbar userEmail={user?.email} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(teamPageSchema) }} />
 
       <section className="section-surface pb-16 pt-36 sm:pb-20 sm:pt-40">
         <div className="section-shell">

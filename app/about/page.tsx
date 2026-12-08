@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
-import founderStoryPhoto from "../../manager3.jpeg";
 import { Footer } from "@/components/footer";
 import { Navbar } from "@/components/navbar";
 import { Reveal } from "@/components/reveal";
@@ -53,7 +52,7 @@ export default async function AboutPage() {
             <div className="glass-card overflow-hidden p-3">
               <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-slate-100">
                 <Image
-                  src={founderStoryPhoto}
+                  src="/famous-okpor-ceo.jpeg"
                   alt="Famous Okpor, Chief Executive Officer and Managing Director of Famocity Group Ltd"
                   fill
                   className="object-cover"
