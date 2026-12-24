@@ -6,3 +6,7 @@ export const receiptBrands: Record<string, { name: string; logo: string; color: 
   ouscraft: { name: "Ouscraft Technology Hubs", logo: "/ouscraft-technology-hubs.png", color: "#075897", accent: "#73a72c", detail: "Device or service", placeholder: "Product, model or service" },
   famosave: { name: "Famosave", logo: "/famosave-logo.png", color: "#12604d", accent: "#c5a149", detail: "Savings purpose", placeholder: "Plan or payment purpose" }
 };
+
+export function receiptDescription(sector: string, description: string) {
+  return sector === "ouscraft" ? description.replace(/^Device or service:\s*/i, "") : description;
+}

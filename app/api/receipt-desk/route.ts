@@ -60,9 +60,17 @@ export async function POST(request: Request) {
       return response;
     }
     if (action === "list") {
-      const { data, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at").order("created_at", { ascending: false }).limit(100);
+      const { data, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at,issued_by").order("created_at", { ascending: false }).limit(100);
       if (error) return NextResponse.json({ error: "Could not load receipts." }, { status: 503 });
-      return NextResponse.json({ receipts: data });
+      const issuerIds = [...new Set((data || []).map((receipt) => receipt.issued_by).filter(Boolean))];
+      const { data: profiles } = issuerIds.length ? await admin.from("profiles").select("id,full_name,email").in("id", issuerIds) : { data: [] };
+      const names = new Map((profiles || []).map((profile) => [profile.id, profile.full_name || profile.email]));
+      const missingIds = issuerIds.filter((id) => !names.has(id));
+      const missingUsers = await Promise.all(missingIds.map((id) => admin.auth.admin.getUserById(id)));
+      missingUsers.forEach((result, index) => {
+        if (result.data.user?.email) names.set(missingIds[index], result.data.user.email);
+      });
+      return NextResponse.json({ receipts: (data || []).map((receipt) => ({ ...receipt, issuer_name: names.get(receipt.issued_by) || `Staff ID: ${receipt.issued_by}` })) });
     }
     if (action === "email") {
       const { receiptId, email } = body;
