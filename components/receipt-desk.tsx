@@ -40,10 +40,17 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
     if (!client) throw new Error("The receipt desk is not configured.");
     const { data } = await client.auth.getSession();
     if (!data.session?.access_token) throw new Error("Please sign in again.");
-    const response = await fetch("/api/receipt-desk", {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },
-      body: JSON.stringify({ ...details, action }), cache: "no-store"
-    });
+    let response: Response;
+    try {
+      response = await fetch("/api/receipt-desk", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },
+        body: JSON.stringify({ ...details, action }), cache: "no-store",
+        ...(action === "email" ? { signal: AbortSignal.timeout(20000) } : {})
+      });
+    } catch (error) {
+      if (action === "email") throw new Error("We could not confirm whether the email was sent. Check the recipient's inbox or Resend before trying again.");
+      throw error;
+    }
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "The receipt service is unavailable.");
     return result;
