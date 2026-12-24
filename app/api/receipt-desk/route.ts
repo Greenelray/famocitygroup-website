@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient, createSupabaseAuthClient } from "@/lib/supabase";
 import { isTrustedFormRequest } from "@/lib/request-security";
+import { sendBusinessReceipt } from "@/lib/business-receipt-email";
 
 const COOKIE = "famocity_receipt_device";
 const DEVICE_SECONDS = 30 * 24 * 60 * 60;
@@ -62,6 +63,20 @@ export async function POST(request: Request) {
       const { data, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at").order("created_at", { ascending: false }).limit(100);
       if (error) return NextResponse.json({ error: "Could not load receipts." }, { status: 503 });
       return NextResponse.json({ receipts: data });
+    }
+    if (action === "email") {
+      const { receiptId, email } = body;
+      if (typeof receiptId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiptId) || typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json({ error: "Enter a valid customer email address." }, { status: 400 });
+      }
+      const { data: receipt, error } = await admin.from("receipts").select("receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,voided_at").eq("id", receiptId).maybeSingle();
+      if (error || !receipt || receipt.voided_at) return NextResponse.json({ error: "Receipt is unavailable or voided." }, { status: 404 });
+      try {
+        await sendBusinessReceipt(receipt, email.trim());
+      } catch (sendError) {
+        return NextResponse.json({ error: sendError instanceof Error && sendError.message === "EMAIL_NOT_CONFIGURED" ? "Receipt email is not configured. Contact your administrator." : "Email could not be sent. Please try again." }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true });
     }
     if (action === "issue") {
       const { sector, customer, description, amountKobo, method, reference, paidAt } = body;
