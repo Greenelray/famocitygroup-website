@@ -82,7 +82,16 @@ export async function POST(request: Request) {
       try {
         await sendBusinessReceipt(receipt, email.trim());
       } catch (sendError) {
-        return NextResponse.json({ error: sendError instanceof Error && sendError.message === "EMAIL_NOT_CONFIGURED" ? "Receipt email is not configured. Contact your administrator." : "Email could not be sent. Please try again." }, { status: 503 });
+        const messages: Record<string, string> = {
+          EMAIL_API_KEY_MISSING: "Email is not set up: RESEND_API_KEY is missing in Vercel.",
+          EMAIL_SENDER_MISSING: "Email is not set up: RESEND_FROM_EMAIL is missing in Vercel.",
+          EMAIL_API_KEY_REJECTED: "Resend rejected the API key. Check the key and sending permissions in Vercel and Resend.",
+          EMAIL_SENDER_OR_PERMISSION_REJECTED: "Resend rejected the sender or permissions. Check the verified sending domain and API key permissions.",
+          EMAIL_DETAILS_REJECTED: "Resend rejected the email details. Check the recipient and sender addresses.",
+          EMAIL_RATE_LIMITED: "Resend's sending limit was reached. Please wait and try again."
+        };
+        const message = sendError instanceof Error ? messages[sendError.message] : undefined;
+        return NextResponse.json({ error: message || "Email could not be sent. Check Resend logs or try again later." }, { status: 503 });
       }
       return NextResponse.json({ ok: true });
     }
