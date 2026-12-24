@@ -28,14 +28,26 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
   const [busy, setBusy] = useState(false);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [selected, setSelected] = useState<Receipt | null>(null);
+  const [trustDevice, setTrustDevice] = useState(false);
+  const [usingTrustedDevice, setUsingTrustedDevice] = useState(false);
+
+  async function deskRequest(action: string, details: Record<string, unknown> = {}) {
+    if (!client) throw new Error("The receipt desk is not configured.");
+    const { data } = await client.auth.getSession();
+    if (!data.session?.access_token) throw new Error("Please sign in again.");
+    const response = await fetch("/api/receipt-desk", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` },
+      body: JSON.stringify({ ...details, action }), cache: "no-store"
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "The receipt service is unavailable.");
+    return result;
+  }
 
   async function loadReceipts() {
     if (!client) return false;
-    const { data: staff, error: staffError } = await client.from("receipt_staff").select("role").maybeSingle();
-    if (staffError || !staff) throw new Error("This account is not approved for the receipt desk, or the desk is not configured yet.");
-    const { data, error: listError } = await client.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at").order("created_at", { ascending: false }).limit(100);
-    if (listError) throw new Error("Could not load receipts. Contact your administrator.");
-    setReceipts((data || []) as Receipt[]);
+    const result = await deskRequest("list");
+    setReceipts((result.receipts || []) as Receipt[]);
     return true;
   }
 
@@ -46,6 +58,11 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
       const form = new FormData(event.currentTarget);
       const { error: signInError } = await client.auth.signInWithPassword({ email: String(form.get("email")).trim(), password: String(form.get("password")) });
       if (signInError) throw new Error("Incorrect email or password.");
+      const status = await deskRequest("status");
+      if (status.trusted) {
+        await loadReceipts(); setUsingTrustedDevice(true); setStage("desk"); return;
+      }
+      setUsingTrustedDevice(false);
       const { data, error: factorError } = await client.auth.mfa.listFactors();
       const verified = data?.totp.find((item) => item.status === "verified");
       if (factorError) throw new Error("Could not check authenticator settings.");
@@ -70,7 +87,8 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
       const code = String(new FormData(event.currentTarget).get("code")).trim();
       const { error: verifyError } = await client.auth.mfa.challengeAndVerify({ factorId: factor, code });
       if (verifyError) throw new Error("That verification code was not accepted. Please try again.");
-      await loadReceipts(); setSetupSecret(""); setStage("desk");
+      if (trustDevice) await deskRequest("trust");
+      await loadReceipts(); setUsingTrustedDevice(trustDevice); setSetupSecret(""); setStage("desk");
     } catch (e) { setError(e instanceof Error ? e.message : "Verification failed."); }
     finally { setBusy(false); }
   }
@@ -86,30 +104,40 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
       const [whole, fraction = ""] = amount.split(".");
       const kobo = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
       if (kobo <= 0) throw new Error("The amount must be greater than zero.");
-      const { data, error: issueError } = await client.rpc("issue_staff_receipt", {
-        p_sector: form.get("sector"), p_customer_name: form.get("customer"), p_description: form.get("description"),
-        p_amount_kobo: kobo, p_payment_method: form.get("method"), p_payment_reference: form.get("reference"), p_paid_at: form.get("paid_at")
+      const issued = await deskRequest("issue", {
+        sector: form.get("sector"), customer: form.get("customer"), description: form.get("description"),
+        amountKobo: kobo, method: form.get("method"), reference: form.get("reference"), paidAt: form.get("paid_at")
       });
-      if (issueError) throw new Error("Receipt could not be issued. Check your access and try again.");
-      await loadReceipts();
-      const { data: created } = await client.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at").eq("id", data).single();
-      if (created) setSelected(created as Receipt);
       formElement.reset();
+      try {
+        const result = await deskRequest("list");
+        setReceipts(result.receipts || []);
+        setSelected((result.receipts || []).find((receipt: Receipt) => receipt.id === issued.id) || null);
+      } catch {
+        setError("The receipt was issued, but the list could not be refreshed. Do not issue it again; sign in later to view it.");
+      }
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to issue receipt."); }
     finally { setBusy(false); }
   }
 
   async function signOut() {
-    await client?.auth.signOut(); setReceipts([]); setSelected(null); setSetupSecret(""); setStage("login"); setError("");
+    await client?.auth.signOut(); setReceipts([]); setSelected(null); setSetupSecret(""); setUsingTrustedDevice(false); setTrustDevice(false); setStage("login"); setError("");
+  }
+
+  async function forgetDevice() {
+    setBusy(true); setError("");
+    try { await deskRequest("revoke"); await signOut(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not forget this device."); }
+    finally { setBusy(false); }
   }
 
   return <main className="min-h-screen bg-[#eef2f5] text-[#10233c]">
     <style>{`@media print { body * { visibility:hidden!important } #print-receipt, #print-receipt * { visibility:visible!important } #print-receipt { position:absolute; inset:0; width:100%; box-shadow:none!important; border:0!important } .no-print { display:none!important } }`}</style>
     <header className="no-print border-b border-white/10 bg-[#081c35] px-6 py-5 text-white">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[.25em] text-[#d5b86a]">Famocity Group Ltd</p><h1 className="mt-1 text-xl font-semibold">Receipt Desk</h1></div>{stage !== "login" && <button onClick={signOut} className="rounded-full border border-white/30 px-4 py-2 text-sm">Sign out</button>}</div>
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[.25em] text-[#d5b86a]">Famocity Group Ltd</p><h1 className="mt-1 text-xl font-semibold">Receipt Desk</h1></div>{stage !== "login" && <div className="flex flex-wrap gap-2">{stage === "desk" && usingTrustedDevice && <button disabled={busy} onClick={forgetDevice} className="rounded-full border border-white/30 px-4 py-2 text-sm">Forget this computer</button>}<button onClick={signOut} className="rounded-full border border-white/30 px-4 py-2 text-sm">Sign out</button></div>}</div>
     </header>
     {stage !== "desk" ? <section className="mx-auto max-w-md px-5 py-16"><div className="rounded-[2rem] bg-white p-8 shadow-xl"><p className="text-xs font-bold uppercase tracking-[.22em] text-[#9b7b26]">Private staff access</p><h2 className="mt-4 text-3xl font-bold">{stage === "login" ? "Welcome back." : "Verify it’s you."}</h2><p className="mt-3 text-sm leading-6 text-slate-600">{stage === "login" ? "Sign in with your approved staff account." : "Enter the code from your authenticator app."}</p>{error && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {stage === "login" ? <form onSubmit={login} className="mt-6 space-y-4"><label className="block text-sm font-semibold">Email<input className={`${field} mt-2`} name="email" type="email" autoComplete="username" required /></label><label className="block text-sm font-semibold">Password<input className={`${field} mt-2`} name="password" type="password" autoComplete="current-password" required /></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Signing in…" : "Continue securely"}</button></form> : <form onSubmit={verify} className="mt-6 space-y-4">{setupSecret && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-950"><p>In your authenticator app, add an account using a setup key. Enter this key and then the six-digit code shown by the app.</p><p className="mt-3 break-all font-mono font-bold select-all">{setupSecret}</p><p className="mt-2 text-xs">Keep this key private. Never share it or take a screenshot.</p></div>}<label className="block text-sm font-semibold">Authenticator code<input className={`${field} mt-2`} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Verifying…" : "Verify and continue"}</button></form>}</div></section> :
+      {stage === "login" ? <form onSubmit={login} className="mt-6 space-y-4"><label className="block text-sm font-semibold">Email<input className={`${field} mt-2`} name="email" type="email" autoComplete="username" required /></label><label className="block text-sm font-semibold">Password<input className={`${field} mt-2`} name="password" type="password" autoComplete="current-password" required /></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Signing in…" : "Continue securely"}</button></form> : <form onSubmit={verify} className="mt-6 space-y-4">{setupSecret && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-950"><p>In your authenticator app, add an account using a setup key. Enter this key and then the six-digit code shown by the app.</p><p className="mt-3 break-all font-mono font-bold select-all">{setupSecret}</p><p className="mt-2 text-xs">Keep this key private. Never share it or take a screenshot.</p></div>}<label className="block text-sm font-semibold">Authenticator code<input className={`${field} mt-2`} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label><label className="flex items-start gap-3 text-sm text-slate-700"><input type="checkbox" checked={trustDevice} onChange={(event) => setTrustDevice(event.target.checked)} className="mt-1" /><span>Trust this computer for 30 days. Only use this on a private staff computer.</span></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Verifying…" : "Verify and continue"}</button></form>}</div></section> :
     <section className="mx-auto max-w-7xl px-5 py-10"><div className="no-print mb-8"><p className="text-xs font-bold uppercase tracking-[.25em] text-[#9b7b26]">Business operations</p><h2 className="mt-2 text-3xl font-bold">Receipts, beautifully organized.</h2><p className="mt-2 text-sm text-slate-600">Issue a receipt only after confirming payment. Records are kept securely.</p></div>{error && <p role="alert" className="no-print mb-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]"><div className="no-print space-y-6"><form onSubmit={issue} className="space-y-4 rounded-[1.75rem] bg-white p-6 shadow-sm"><h3 className="text-xl font-bold">Create receipt</h3><label className="block text-sm font-semibold">Business sector<select name="sector" className={`${field} mt-2`} required>{Object.entries(sectors).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label className="block text-sm font-semibold">Customer name<input name="customer" maxLength={200} className={`${field} mt-2`} required /></label><label className="block text-sm font-semibold">Payment description<textarea name="description" maxLength={2000} rows={3} className={`${field} mt-2`} required /></label><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-semibold">Amount (NGN)<input name="amount" inputMode="decimal" placeholder="0.00" className={`${field} mt-2`} required /></label><label className="block text-sm font-semibold">Payment date<input name="paid_at" type="date" className={`${field} mt-2`} required /></label></div><label className="block text-sm font-semibold">Payment method<select name="method" className={`${field} mt-2`}><option>Bank transfer</option><option>Cash</option><option>Card</option><option>Other</option></select></label><label className="block text-sm font-semibold">Payment reference <span className="font-normal text-slate-500">(optional)</span><input name="reference" maxLength={200} className={`${field} mt-2`} /></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Saving…" : "Issue receipt"}</button></form>
       <div className="rounded-[1.75rem] bg-white p-6 shadow-sm"><h3 className="text-xl font-bold">Recent receipts</h3><p className="mt-1 text-xs text-slate-500">Showing the latest 100 receipts.</p><div className="mt-4 max-h-80 space-y-2 overflow-auto">{receipts.length === 0 ? <p className="text-sm text-slate-500">No receipts yet.</p> : receipts.map((receipt) => <button key={receipt.id} onClick={() => setSelected(receipt)} className="flex w-full items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-left text-sm hover:bg-slate-100"><span><strong>#{receipt.receipt_number}</strong> · {receipt.customer_name}<span className="block text-xs text-slate-500">{sectors[receipt.sector]}{receipt.voided_at ? " · VOID" : ""}</span></span><span className="font-semibold">₦{(receipt.amount_kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span></button>)}</div></div></div>

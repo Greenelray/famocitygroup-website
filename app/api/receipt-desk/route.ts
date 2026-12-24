@@ -1,0 +1,87 @@
+import { createHash, randomBytes } from "crypto";
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { createSupabaseAdminClient, createSupabaseAuthClient } from "@/lib/supabase";
+import { isTrustedFormRequest } from "@/lib/request-security";
+
+const COOKIE = "famocity_receipt_device";
+const DEVICE_SECONDS = 30 * 24 * 60 * 60;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export async function POST(request: Request) {
+  if (!isTrustedFormRequest(request)) return NextResponse.json({ error: "Invalid request." }, { status: 403 });
+  try {
+    const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+    if (!token) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+    const auth = createSupabaseAuthClient();
+    const { data: claimsData, error: claimsError } = await auth.auth.getClaims(token);
+    const { data: userData, error: userError } = await auth.auth.getUser(token);
+    const user = userData.user;
+    if (claimsError || userError || !user || claimsData?.claims?.sub !== user.id) {
+      return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+    }
+    const admin = createSupabaseAdminClient();
+    const { data: staff, error: staffError } = await admin.from("receipt_staff").select("role,active").eq("user_id", user.id).maybeSingle();
+    if (staffError || !staff?.active) return NextResponse.json({ error: "This account is not approved." }, { status: 403 });
+
+    const body = await request.json();
+    const action = body?.action;
+    const cookie = request.headers.get("cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+    const cookieValid = typeof cookie === "string" && /^[a-f0-9]{64}$/.test(cookie);
+    const isMfa = claimsData.claims.aal === "aal2";
+
+    if (action === "trust") {
+      if (!isMfa) return NextResponse.json({ error: "Authenticator verification is required first." }, { status: 403 });
+      const secret = randomBytes(32).toString("hex");
+      const { error } = await admin.from("receipt_trusted_devices").insert({ token_hash: hash(secret), user_id: user.id, expires_at: new Date(Date.now() + DEVICE_SECONDS * 1000).toISOString() });
+      if (error) return NextResponse.json({ error: "Trusted device setup is not available yet." }, { status: 503 });
+      const response = NextResponse.json({ ok: true });
+      response.cookies.set(COOKIE, secret, { httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge: DEVICE_SECONDS });
+      return response;
+    }
+
+    let trusted = false;
+    if (cookieValid) {
+      const { data: device, error } = await admin.from("receipt_trusted_devices").select("token_hash").eq("token_hash", hash(cookie)).eq("user_id", user.id).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+      if (error && action !== "status") return NextResponse.json({ error: "Unable to verify trusted device." }, { status: 503 });
+      trusted = Boolean(device);
+    }
+    if (action === "status") return NextResponse.json({ trusted });
+    if (!isMfa && !trusted) return NextResponse.json({ error: "Authenticator verification is required." }, { status: 403 });
+
+    if (action === "revoke") {
+      if (cookieValid) {
+        const { error } = await admin.from("receipt_trusted_devices").update({ revoked_at: new Date().toISOString() }).eq("token_hash", hash(cookie)).eq("user_id", user.id);
+        if (error) return NextResponse.json({ error: "Could not revoke this device." }, { status: 503 });
+      }
+      const response = NextResponse.json({ ok: true });
+      response.cookies.set(COOKIE, "", { httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge: 0 });
+      return response;
+    }
+    if (action === "list") {
+      const { data, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at").order("created_at", { ascending: false }).limit(100);
+      if (error) return NextResponse.json({ error: "Could not load receipts." }, { status: 503 });
+      return NextResponse.json({ receipts: data });
+    }
+    if (action === "issue") {
+      const { sector, customer, description, amountKobo, method, reference, paidAt } = body;
+      if (typeof sector !== "string" || typeof customer !== "string" || typeof description !== "string" || !Number.isSafeInteger(amountKobo) || amountKobo <= 0 || amountKobo > 999999999999 || typeof method !== "string" || typeof reference !== "string" || typeof paidAt !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(paidAt)) {
+        return NextResponse.json({ error: "Please check the receipt details." }, { status: 400 });
+      }
+      const { data, error } = await admin.rpc("issue_trusted_receipt", { p_actor: user.id, p_sector: sector, p_customer_name: customer, p_description: description, p_amount_kobo: amountKobo, p_payment_method: method, p_payment_reference: reference, p_paid_at: paidAt });
+      if (error && isMfa && (error.code === "PGRST202" || error.code === "42883")) {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (!url || !key) return NextResponse.json({ error: "Receipt service unavailable." }, { status: 503 });
+        const userClient = createClient(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+        const previous = await userClient.rpc("issue_staff_receipt", { p_sector: sector, p_customer_name: customer, p_description: description, p_amount_kobo: amountKobo, p_payment_method: method, p_payment_reference: reference, p_paid_at: paidAt });
+        if (!previous.error) return NextResponse.json({ id: previous.data });
+      }
+      if (error) return NextResponse.json({ error: "Receipt could not be issued." }, { status: 400 });
+      return NextResponse.json({ id: data });
+    }
+    return NextResponse.json({ error: "Unknown request." }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Receipt service unavailable." }, { status: 503 });
+  }
+}
