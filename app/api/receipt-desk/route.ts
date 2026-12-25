@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       if (error && action !== "status") return NextResponse.json({ error: "Unable to verify trusted device." }, { status: 503 });
       trusted = Boolean(device);
     }
-    if (action === "status") return NextResponse.json({ trusted });
+    if (action === "status") return NextResponse.json({ trusted, role: staff.role });
     if (!isMfa && !trusted) return NextResponse.json({ error: "Authenticator verification is required." }, { status: 403 });
 
     if (action === "revoke") {
@@ -59,25 +59,34 @@ export async function POST(request: Request) {
       response.cookies.set(COOKIE, "", { httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge: 0 });
       return response;
     }
+    if (action === "void") {
+      if (!['owner', 'manager'].includes(staff.role)) return NextResponse.json({ error: "Only an owner or manager can void a receipt." }, { status: 403 });
+      if (typeof body.receiptId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.receiptId) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) return NextResponse.json({ error: "Provide a valid receipt and a reason (3–500 characters)." }, { status: 400 });
+      const { error } = await admin.rpc("void_trusted_receipt", { p_actor: user.id, p_receipt: body.receiptId, p_reason: body.reason.trim() });
+      if (error) return NextResponse.json({ error: error.code === "PGRST202" || error.code === "42883" ? "Receipt verification database setup is not complete." : "Unable to void this receipt. It may already be voided." }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
     if (action === "list") {
-      const { data, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at,issued_by").order("created_at", { ascending: false }).limit(100);
+      if (body.search !== undefined && (typeof body.search !== "string" || body.search.length > 200)) return NextResponse.json({ error: "Search must be 200 characters or fewer." }, { status: 400 });
+      const search = (body.search || "").trim();
+      let query = admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,created_at,voided_at,voided_by,void_reason,issued_by").order("created_at", { ascending: false }).limit(100);
+      if (search) {
+        const pattern = `%${search.replace(/[\\%_]/g, "\\$&").replace(/"/g, '\\"')}%`;
+        query = query.or(`customer_name.ilike."${pattern}",description.ilike."${pattern}"`);
+      }
+      const { data, error } = await query;
       if (error) return NextResponse.json({ error: "Could not load receipts." }, { status: 503 });
-      const issuerIds = [...new Set((data || []).map((receipt) => receipt.issued_by).filter(Boolean))];
-      const { data: profiles } = issuerIds.length ? await admin.from("profiles").select("id,full_name,email").in("id", issuerIds) : { data: [] };
-      const names = new Map((profiles || []).map((profile) => [profile.id, profile.full_name || profile.email]));
-      const missingIds = issuerIds.filter((id) => !names.has(id));
-      const missingUsers = await Promise.all(missingIds.map((id) => admin.auth.admin.getUserById(id)));
-      missingUsers.forEach((result, index) => {
-        if (result.data.user?.email) names.set(missingIds[index], result.data.user.email);
-      });
-      return NextResponse.json({ receipts: (data || []).map((receipt) => ({ ...receipt, issuer_name: names.get(receipt.issued_by) || `Staff ID: ${receipt.issued_by}` })) });
+      const issuerIds = [...new Set((data || []).flatMap((receipt) => [receipt.issued_by, receipt.voided_by]).filter(Boolean))];
+      const { data: profiles } = issuerIds.length ? await admin.from("profiles").select("id,full_name").in("id", issuerIds) : { data: [] };
+      const names = new Map((profiles || []).map((profile) => [profile.id, profile.full_name]));
+      return NextResponse.json({ receipts: (data || []).map((receipt) => ({ ...receipt, issuer_name: names.get(receipt.issued_by) || `Staff ID: ${receipt.issued_by}`, voider_name: receipt.voided_by ? names.get(receipt.voided_by) || `Staff ID: ${receipt.voided_by}` : null })) });
     }
     if (action === "email") {
       const { receiptId, email } = body;
       if (typeof receiptId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiptId) || typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return NextResponse.json({ error: "Enter a valid customer email address." }, { status: 400 });
       }
-      const { data: receipt, error } = await admin.from("receipts").select("receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,voided_at").eq("id", receiptId).maybeSingle();
+      const { data: receipt, error } = await admin.from("receipts").select("id,receipt_number,sector,customer_name,description,amount_kobo,payment_method,payment_reference,paid_at,voided_at").eq("id", receiptId).maybeSingle();
       if (error || !receipt || receipt.voided_at) return NextResponse.json({ error: "Receipt is unavailable or voided." }, { status: 404 });
       try {
         await sendBusinessReceipt(receipt, email.trim());
