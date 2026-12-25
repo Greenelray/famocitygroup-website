@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { ReceiptPreview } from "@/components/receipt-preview";
 import { receiptBrands } from "@/lib/receipt-brands";
 import { Eye, EyeOff } from "lucide-react";
@@ -33,6 +33,7 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
   const [search, setSearch] = useState("");
   const [searched, setSearched] = useState("");
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [selected, setSelected] = useState<Receipt | null>(null);
   const [trustDevice, setTrustDevice] = useState(false);
   const [usingTrustedDevice, setUsingTrustedDevice] = useState(false);
@@ -67,14 +68,26 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
     return true;
   }
 
-  async function searchReceipts(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSearching(true); setError("");
-    try {
-      const result = await deskRequest("list", { search: search.trim() });
-      setReceipts(result.receipts || []); setSearched(search.trim());
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not search receipts."); }
-    finally { setSearching(false); }
-  }
+  const requestSearch = useEffectEvent((term: string) => deskRequest("list", { search: term }));
+
+  useEffect(() => {
+    if (stage !== "desk") return;
+    let active = true;
+    const term = search.trim();
+    setSearching(true);
+    setSearchError("");
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await requestSearch(term);
+        if (active) { setReceipts(result.receipts || []); setSearched(term); }
+      } catch (e) {
+        if (active) setSearchError(e instanceof Error ? e.message : "Could not search receipts.");
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, term ? 300 : 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [search, stage]);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
@@ -148,7 +161,7 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
   }
 
   async function signOut() {
-    await client?.auth.signOut(); setReceipts([]); setSearch(""); setSearched(""); setSelected(null); setSetupSecret(""); setUsingTrustedDevice(false); setTrustDevice(false); setStage("login"); setError("");
+    await client?.auth.signOut(); setReceipts([]); setSearch(""); setSearched(""); setSearchError(""); setSearching(false); setSelected(null); setSetupSecret(""); setUsingTrustedDevice(false); setTrustDevice(false); setStage("login"); setError("");
   }
 
   async function forgetDevice() {
@@ -167,7 +180,7 @@ export function ReceiptDesk({ supabaseUrl, supabaseKey }: { supabaseUrl: string;
       {stage === "login" ? <form onSubmit={login} className="mt-6 space-y-4"><label className="block text-sm font-semibold">Email<input className={`${field} mt-2`} name="email" type="email" autoComplete="username" required /></label><label className="block text-sm font-semibold">Password<span className="relative mt-2 block"><input className={`${field} pr-12`} name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute inset-y-0 right-0 flex items-center px-4 text-slate-600">{showPassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></span></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Signing in…" : "Continue securely"}</button></form> : <form onSubmit={verify} className="mt-6 space-y-4">{setupSecret && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-950"><p>In your authenticator app, add an account using a setup key. Enter this key and then the six-digit code shown by the app.</p><p className="mt-3 break-all font-mono font-bold select-all">{setupSecret}</p><p className="mt-2 text-xs">Keep this key private. Never share it or take a screenshot.</p></div>}<label className="block text-sm font-semibold">Authenticator code<input className={`${field} mt-2`} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label><label className="flex items-start gap-3 text-sm text-slate-700"><input type="checkbox" checked={trustDevice} onChange={(event) => setTrustDevice(event.target.checked)} className="mt-1" /><span>Trust this computer for 30 days. Only use this on a private staff computer.</span></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Verifying…" : "Verify and continue"}</button></form>}</div></section> :
     <section className="mx-auto max-w-7xl px-5 py-10"><div className="no-print mb-8"><p className="text-xs font-bold uppercase tracking-[.25em] text-[#9b7b26]">Business operations</p><h2 className="mt-2 text-3xl font-bold">Receipts, beautifully organized.</h2><p className="mt-2 text-sm text-slate-600">Issue a receipt only after confirming payment. Records are kept securely.</p></div>{error && <p role="alert" className="no-print mb-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]"><div className="no-print space-y-6"><form onSubmit={issue} className="space-y-4 rounded-[1.75rem] bg-white p-6 shadow-sm"><h3 className="text-xl font-bold">Create receipt</h3><label className="block text-sm font-semibold">Business sector<select name="sector" value={selectedSector} onChange={(event) => setSelectedSector(event.target.value)} className={`${field} mt-2`} required>{Object.entries(sectors).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><div className="flex flex-wrap items-center gap-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3"><img src={receiptBrands[selectedSector].logo} alt={`${receiptBrands[selectedSector].name} logo`} width={140} height={56} className="max-h-14 w-36 object-contain" /></div><label className="block text-sm font-semibold">Customer name<input name="customer" maxLength={200} className={`${field} mt-2`} required /></label><label className="block text-sm font-semibold">{receiptBrands[selectedSector].detail}<input name="sector_detail" maxLength={200} placeholder={receiptBrands[selectedSector].placeholder} className={`${field} mt-2`} required /></label><label className="block text-sm font-semibold">Payment description<textarea name="description" maxLength={1700} rows={3} className={`${field} mt-2`} required /></label><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-semibold">Amount (NGN)<input name="amount" inputMode="decimal" placeholder="0.00" className={`${field} mt-2`} required /></label><label className="block text-sm font-semibold">Payment date<input name="paid_at" type="date" className={`${field} mt-2`} required /></label></div><label className="block text-sm font-semibold">Payment method<select name="method" className={`${field} mt-2`}><option>Bank transfer</option><option>Cash</option><option>Card</option><option>Other</option></select></label><label className="block text-sm font-semibold">Payment reference <span className="font-normal text-slate-500">(optional)</span><input name="reference" maxLength={200} className={`${field} mt-2`} /></label><button disabled={busy} className={`${button} w-full`}>{busy ? "Saving…" : "Issue receipt"}</button></form>
-      <div className="rounded-[1.75rem] bg-white p-6 shadow-sm"><h3 className="text-xl font-bold">Receipts</h3><form onSubmit={searchReceipts} className="mt-4 flex gap-2"><label className="sr-only" htmlFor="receipt-search">Search customer name or product</label><input id="receipt-search" type="search" maxLength={200} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or product" className={field} /><button disabled={searching} className={button}>{searching ? "Searching…" : "Search"}</button></form><p className="mt-2 text-xs text-slate-500">{searched ? `Results for “${searched}”` : "Latest receipts"} · Up to 100 results</p><div className="mt-4 max-h-80 space-y-2 overflow-auto">{receipts.length === 0 ? <p className="text-sm text-slate-500">{searched ? "No matching receipts found." : "No receipts yet."}</p> : receipts.map((receipt) => <button key={receipt.id} onClick={() => setSelected(receipt)} className="flex w-full items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-left text-sm hover:bg-slate-100"><span><strong>#{receipt.receipt_number}</strong> · {receipt.customer_name}<span className="block text-xs text-slate-500">{sectors[receipt.sector]}{receipt.voided_at ? " · VOID" : ""} · Issued by {receipt.issuer_name}</span></span><span className="font-semibold">₦{(receipt.amount_kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span></button>)}</div></div></div>
+      <div className="rounded-[1.75rem] bg-white p-6 shadow-sm"><h3 className="text-xl font-bold">Receipts</h3><div className="mt-4"><label className="sr-only" htmlFor="receipt-search">Search customer name or product</label><input id="receipt-search" type="search" maxLength={200} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or product" className={field} /></div><p className="mt-2 text-xs text-slate-500" role="status">{searching ? "Searching receipts…" : searched ? `Results for “${searched}” · Up to 100 results` : "Latest receipts · Up to 100 results"}</p>{searchError && <p role="alert" className="mt-2 text-sm text-red-700">{searchError}</p>}<div className="mt-4 max-h-80 space-y-2 overflow-auto" aria-busy={searching}>{!searching && !searchError && receipts.length === 0 ? <p className="text-sm text-slate-500">{searched ? "No matching receipts found." : "No receipts yet."}</p> : !searching && !searchError && receipts.map((receipt) => <button key={receipt.id} onClick={() => setSelected(receipt)} className="flex w-full items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-left text-sm hover:bg-slate-100"><span><strong>#{receipt.receipt_number}</strong> · {receipt.customer_name}<span className="block text-xs text-slate-500">{sectors[receipt.sector]}{receipt.voided_at ? " · VOID" : ""} · Issued by {receipt.issuer_name}</span></span><span className="font-semibold">₦{(receipt.amount_kobo / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span></button>)}</div></div></div>
       <div>{selected ? <ReceiptPreview key={selected.id} receipt={selected} canVoid={["owner", "manager"].includes(staffRole)} voidReceipt={async (reason) => { await deskRequest("void", { receiptId: selected.id, reason }); try { const result = await deskRequest("list", { search: searched }); setReceipts(result.receipts || []); setSelected((result.receipts || []).find((receipt: Receipt) => receipt.id === selected.id) || null); } catch { setSelected(null); setError("The receipt was voided, but the list could not be refreshed. Search for it again."); } }} sendEmail={async (email) => { await deskRequest("email", { receiptId: selected.id, email }); }} /> : <div className="no-print flex min-h-72 items-center justify-center rounded-[1.75rem] border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Your selected receipt will appear here.</div>}</div></div>
     </section>}
   </main>;
