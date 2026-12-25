@@ -28,6 +28,9 @@ export function SiteIntro() {
   }, [leaving]);
 
   useEffect(() => {
+    if (window.location.pathname === "/receipt-desk" || window.location.pathname.startsWith("/verify-receipt/")) {
+      return;
+    }
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     try {
